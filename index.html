@@ -81,7 +81,8 @@
   .t th[data-sort]{cursor:pointer} .t th.sorted{color:var(--ink)}
   .t td{padding:12px 14px; border-bottom:1px solid #eceee9; white-space:nowrap}
   .t tr[data-open]{cursor:pointer} .t tr[data-open]:hover td{background:#fafbf9}
-  .t .num{text-align:right} .t .b{font-weight:800} .t .zero{color:var(--neg); font-weight:900}
+  .t .num{text-align:right}
+  .t.narrow td, .t.narrow th{padding:11px 10px} .t .b{font-weight:800} .t .zero{color:var(--neg); font-weight:900}
   .t .sub{color:var(--mute); font-weight:600}
   .t tr.sum td{border-top:2px solid var(--line); border-bottom:0; font-weight:800}
   .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
@@ -94,7 +95,7 @@
 <div id="app"></div>
 
 <script>
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const API = 'https://ltkxnuptjsrepduyxdqp.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_cckTlPvlhxpGyw1ML1HI6A_JsNKAyz5';
 
@@ -105,7 +106,7 @@ const S = {
   view: localStorage.getItem('jj_view') || 'table', sort: { key: 'name', dir: 1 }, reopen: null,
 };
 const isWide = () => innerWidth >= 760;
-const useTable = () => isWide() && S.view === 'table';
+const useTable = () => S.view === 'table';
 const md = d => { const t = new Date(d + 'T00:00'); return `${t.getMonth()+1}/${t.getDate()}`; };
 const daysAgo = d => (new Date(today() + 'T00:00') - new Date(d + 'T00:00')) / 864e5;
 
@@ -223,8 +224,20 @@ function sortRows(rows) {
   });
 }
 
+// 폰: 자재명(규격 아래 줄)·재고(단위 붙임)·보관 위치 세 칸만
+function stockTableNarrow(rows) {
+  const th = (k, l, cls = '') => `<th data-sort="${k}" class="${cls} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  return `<table class="t narrow"><tr>${th('name', '자재명')}${th('stock', '재고', 'num')}${th('location', '위치')}</tr>
+    ${rows.map(m => `<tr data-open="${m.id}">
+      <td style="white-space:normal"><div class="b">${esc(m.name)}</div>${m.spec ? `<div class="sub" style="font-size:14px">${esc(m.spec)}</div>` : ''}</td>
+      <td class="num"><span class="${Number(m.stock) <= 0 ? 'zero' : 'b'}" style="font-size:18px">${num(m.stock)}</span> <span class="sub" style="font-size:13px">${esc(m.unit)}</span></td>
+      <td style="white-space:normal;color:var(--body)">${esc(m.location)}</td></tr>`).join('')}</table>
+    <div style="color:var(--mute);font-size:14px;margin-top:10px">제목을 누르면 정렬 · 줄을 누르면 입고/출고</div>`;
+}
+
 function stockTable(rows) {
   rows = sortRows(rows);
+  if (!isWide()) return stockTableNarrow(rows);
   const total = rows.reduce((t, m) => t + (colVal(m, 'value') || 0), 0);
   const cell = (m, k) => {
     const v = colVal(m, k);
@@ -245,10 +258,10 @@ function exportStock() {
 }
 
 function stockView() {
-  return `<div class="wrap ${useTable() ? 'wide' : ''}">
+  return `<div class="wrap ${useTable() && isWide() ? 'wide' : ''}">
     <div class="row"><h1 class="grow">자재 재고</h1>
-      ${isWide() ? `<div class="seg" style="margin-bottom:14px"><button data-view="card" class="${S.view === 'card' ? 'on' : ''}">카드</button><button data-view="table" class="${S.view === 'table' ? 'on' : ''}">표</button></div>
-      <button class="btn" data-act="exportstock" style="margin-bottom:14px">엑셀로 받기</button>` : ''}
+      <div class="seg" style="margin-bottom:14px"><button data-view="card" class="${S.view === 'card' ? 'on' : ''}">카드</button><button data-view="table" class="${S.view === 'table' ? 'on' : ''}">표</button></div>
+      ${isWide() ? `<button class="btn" data-act="exportstock" style="margin-bottom:14px">엑셀로 받기</button>` : ''}
       <button class="btn" data-act="reload" style="margin-bottom:14px">↻</button></div>
     <div class="row"><input id="q" class="input grow" placeholder="🔍 자재 찾기" value="${esc(S.q)}">
       <button class="btn dark" data-act="add" style="white-space:nowrap">+ 자재 추가</button></div>
