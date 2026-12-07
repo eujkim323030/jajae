@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8ebe6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>자재 관리</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0e0f0c; --body:#454745; --mute:#868685;
+    --canvas:#fff; --sage:#e8ebe6; --tint:#f1f3ef; --line:#d6dad3;
+    --primary:#9fe870; --primary-pale:#e2f6d5; --pos-deep:#054d28;
+    --neg:#d03238; --neg-pale:#fde4e4; --warn:#ffd11a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; background:var(--sage); color:var(--ink);
+    font-family:"Pretendard Variable",Pretendard,-apple-system,sans-serif; font-size:17px}
+  button,input,textarea,select{font:inherit; color:inherit}
+  button{cursor:pointer; border:0; background:none}
+  .wrap{max-width:720px; margin:0 auto; padding:20px 16px calc(96px + env(safe-area-inset-bottom))}
+  h1{font-size:28px; font-weight:900; margin:4px 0 14px; letter-spacing:-.5px}
+  .row{display:flex; gap:10px; align-items:center}
+  .grow{flex:1; min-width:0}
+  .btn{border-radius:14px; padding:14px 18px; font-weight:800; background:var(--canvas)}
+  .btn.primary{background:var(--primary); color:var(--pos-deep)}
+  .btn.dark{background:var(--ink); color:#fff}
+  .btn.danger{background:var(--neg-pale); color:var(--neg)}
+  .btn.big{width:100%; padding:18px; font-size:19px}
+  .input{width:100%; border:2px solid var(--line); background:var(--canvas); border-radius:14px; padding:14px; outline:none}
+  .input:focus{border-color:var(--ink)}
+  label.f{display:block; font-weight:700; font-size:15px; color:var(--body); margin:14px 0 6px}
+  .card{background:var(--canvas); border-radius:20px; padding:16px 18px}
+  .list{display:grid; gap:10px; margin-top:12px}
+  .item{display:flex; align-items:center; gap:12px; text-align:left; width:100%}
+  .item .nm{font-weight:800; font-size:18px; overflow:hidden; text-overflow:ellipsis}
+  .item .sub{color:var(--mute); font-size:14px; margin-top:3px}
+  .stock{text-align:right; white-space:nowrap}
+  .stock b{font-size:24px; font-weight:900}
+  .stock span{color:var(--mute); font-size:14px; margin-left:2px}
+  .stock.zero b{color:var(--neg)}
+  .empty{text-align:center; color:var(--mute); padding:40px 10px}
+  .tabs{position:fixed; left:0; right:0; bottom:0; background:var(--canvas); display:flex;
+    padding:6px 6px calc(6px + env(safe-area-inset-bottom)); box-shadow:0 -1px 0 var(--line); z-index:5}
+  .tabs button{flex:1; padding:10px 0; border-radius:12px; font-weight:800; color:var(--mute); font-size:16px}
+  .tabs button.on{color:var(--ink); background:var(--tint)}
+  .mv{display:flex; gap:12px; align-items:center}
+  .badge{border-radius:10px; padding:6px 10px; font-weight:800; font-size:15px; white-space:nowrap}
+  .badge.in{background:var(--primary-pale); color:var(--pos-deep)}
+  .badge.out{background:var(--neg-pale); color:var(--neg)}
+  .x{color:var(--mute); font-size:22px; padding:6px 8px}
+  .daytitle{font-weight:800; color:var(--body); margin:18px 4px 4px; font-size:15px}
+  /* 화면 위에 덮는 창 */
+  .sheet{position:fixed; inset:0; background:rgba(14,15,12,.35); z-index:10; display:flex; align-items:flex-end; justify-content:center}
+  .sheet .box{background:var(--sage); width:100%; max-width:720px; max-height:94vh; overflow:auto;
+    border-radius:24px 24px 0 0; padding:18px 16px calc(20px + env(safe-area-inset-bottom))}
+  .sheet .head{display:flex; align-items:center; gap:8px; margin-bottom:6px}
+  .sheet .head h2{flex:1; margin:0; font-size:22px; font-weight:900}
+  .bigstock{text-align:center; padding:10px 0 16px}
+  .bigstock b{font-size:48px; font-weight:900}
+  .bigstock span{font-size:20px; color:var(--mute); margin-left:4px}
+  .kv{display:grid; grid-template-columns:auto 1fr; gap:8px 14px; font-size:16px}
+  .kv dt{color:var(--mute)} .kv dd{margin:0; font-weight:600; word-break:break-all}
+  .qty{font-size:40px; font-weight:900; text-align:center; padding:10px}
+  .steps{display:flex; gap:8px; margin-top:8px}
+  .steps button{flex:1; padding:12px 0; border-radius:12px; background:var(--canvas); font-weight:800}
+  .toast{position:fixed; left:50%; bottom:100px; transform:translateX(-50%); background:var(--ink); color:#fff;
+    padding:12px 18px; border-radius:14px; font-weight:700; z-index:20; max-width:90vw; text-align:center}
+  .ver{text-align:center; color:var(--mute); font-size:13px; margin-top:24px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+const APP_VERSION = 1;
+const API = 'https://ltkxnuptjsrepduyxdqp.supabase.co/rest/v1/rpc/';
+const KEY = 'sb_publishable_cckTlPvlhxpGyw1ML1HI6A_JsNKAyz5';
+
+const S = {
+  pw: localStorage.getItem('jj_pw') || '',
+  name: localStorage.getItem('jj_name') || '',
+  tab: 'stock', q: '', items: [], moves: [], loaded: false,
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = n => { n = Number(n); return Number.isInteger(n) ? n.toLocaleString('ko-KR') : n.toLocaleString('ko-KR', {maximumFractionDigits: 2}); };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const dayLabel = d => { const t = new Date(d + 'T00:00'); return `${t.getMonth()+1}월 ${t.getDate()}일 (${'일월화수목금토'[t.getDay()]})`; };
+
+async function api(fn, args = {}) {
+  let res;
+  try {
+    res = await fetch(API + fn, { method: 'POST',
+      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pw: S.pw, ...args }) });
+  } catch (e) { throw new Error('인터넷 연결을 확인해 주세요'); }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (data && data.code === '28P01') { logout(); throw new Error('비밀번호가 바뀌었어요. 다시 입력해 주세요'); }
+    throw new Error('저장하지 못했어요 (' + (data && data.message || res.status) + ')');
+  }
+  return data;
+}
+
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+
+function logout() { S.pw = ''; localStorage.removeItem('jj_pw'); closeSheet(); render(); }
+
+async function load() {
+  try {
+    [S.items, S.moves] = await Promise.all([api('api_list'), api('api_moves', { mid: null })]);
+    S.loaded = true;
+  } catch (e) { toast(e.message); }
+  render();
+}
+
+/* ---------- 화면 ---------- */
+function render() {
+  const app = $('#app');
+  if (!S.pw) return renderLogin(app);
+  if (S.tab === 'stock') app.innerHTML = stockView();
+  else if (S.tab === 'log') app.innerHTML = logView();
+  else app.innerHTML = setView();
+  app.insertAdjacentHTML('beforeend', `<nav class="tabs">
+    <button data-tab="stock" class="${S.tab==='stock'?'on':''}">재고</button>
+    <button data-tab="log" class="${S.tab==='log'?'on':''}">입출고 기록</button>
+    <button data-tab="set" class="${S.tab==='set'?'on':''}">설정</button></nav>`);
+  const q = $('#q');
+  if (q) q.oninput = () => { S.q = q.value; $('#stocklist').innerHTML = stockList(); };
+}
+
+function renderLogin(app) {
+  app.innerHTML = `<div class="wrap" style="padding-top:60px">
+    <h1>자재 관리</h1>
+    <div class="card">
+      <label class="f" style="margin-top:0">회사 비밀번호</label>
+      <input id="lpw" class="input" type="password" autocomplete="current-password">
+      <label class="f">내 이름 <span style="font-weight:500">(입출고 기록에 남아요)</span></label>
+      <input id="lname" class="input" value="${esc(S.name)}" placeholder="예: 김사장">
+      <button id="lgo" class="btn primary big" style="margin-top:18px">들어가기</button>
+    </div><div class="ver">앱 버전 ${APP_VERSION}</div></div>`;
+  $('#lgo').onclick = async () => {
+    const pw = $('#lpw').value, name = $('#lname').value.trim();
+    if (!name) return toast('이름을 적어 주세요');
+    S.pw = pw;
+    try {
+      if (!await api('api_login')) { S.pw = ''; return toast('비밀번호가 맞지 않아요'); }
+    } catch (e) { S.pw = ''; return toast(e.message); }
+    S.name = name; localStorage.setItem('jj_pw', pw); localStorage.setItem('jj_name', name);
+    render(); load();
+  };
+}
+
+function stockList() {
+  if (!S.loaded) return `<div class="empty">불러오는 중…</div>`;
+  const q = S.q.trim().toLowerCase();
+  const rows = S.items.filter(m => !q || [m.name, m.spec, m.supplier, m.location].join(' ').toLowerCase().includes(q));
+  if (!S.items.length) return `<div class="empty">아직 자재가 없어요.<br>위의 <b>+ 자재 추가</b>를 눌러 주세요.</div>`;
+  if (!rows.length) return `<div class="empty">'${esc(S.q)}' 찾는 자재가 없어요</div>`;
+  return rows.map(m => `<button class="card item" data-open="${m.id}">
+      <div class="grow"><div class="nm">${esc(m.name)}${m.spec ? ` <span style="font-weight:600;color:var(--body)">${esc(m.spec)}</span>` : ''}</div>
+        <div class="sub">${[m.location && '📍 ' + esc(m.location), m.supplier && esc(m.supplier)].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
+      <div class="stock ${Number(m.stock) <= 0 ? 'zero' : ''}"><b>${num(m.stock)}</b><span>${esc(m.unit)}</span></div>
+    </button>`).join('');
+}
+
+function stockView() {
+  return `<div class="wrap">
+    <div class="row"><h1 class="grow">자재 재고</h1><button class="btn" data-act="reload">↻</button></div>
+    <div class="row"><input id="q" class="input grow" placeholder="🔍 자재 찾기" value="${esc(S.q)}">
+      <button class="btn dark" data-act="add" style="white-space:nowrap">+ 자재 추가</button></div>
+    <div class="list" id="stocklist">${stockList()}</div></div>`;
+}
+
+function movesHtml(list, showName) {
+  if (!list.length) return `<div class="empty">입출고 기록이 없어요</div>`;
+  let out = '', day = '';
+  for (const v of list) {
+    if (v.moved_on !== day) { day = v.moved_on; out += `<div class="daytitle">${dayLabel(day)}</div>`; }
+    out += `<div class="card mv">
+      <span class="badge ${v.kind}">${v.kind === 'in' ? '입고' : '출고'}</span>
+      <div class="grow">${showName ? `<div style="font-weight:800">${esc(v.name)} ${esc(v.spec)}</div>` : ''}
+        <div style="font-size:15px;color:var(--mute)">${[esc(v.writer), esc(v.memo)].filter(Boolean).join(' · ')}</div></div>
+      <b style="font-size:20px;white-space:nowrap">${v.kind === 'in' ? '+' : '−'}${num(v.qty)}<span style="font-size:14px;color:var(--mute)"> ${esc(v.unit)}</span></b>
+      <button class="x" data-delmove="${v.id}" data-mid="${v.material_id}" aria-label="기록 지우기">×</button></div>`;
+  }
+  return `<div class="list" style="gap:8px">${out}</div>`;
+}
+
+function logView() {
+  return `<div class="wrap">
+    <div class="row"><h1 class="grow">입출고 기록</h1><button class="btn" data-act="reload">↻</button></div>
+    ${S.loaded ? movesHtml(S.moves, true) : '<div class="empty">불러오는 중…</div>'}</div>`;
+}
+
+function setView() {
+  return `<div class="wrap"><h1>설정</h1>
+    <div class="card">
+      <label class="f" style="margin-top:0">내 이름</label>
+      <div class="row"><input id="sname" class="input grow" value="${esc(S.name)}"><button class="btn primary" data-act="savename">저장</button></div>
+      <label class="f">회사 비밀번호 바꾸기 <span style="font-weight:500">(모든 사람이 새 비밀번호로 다시 들어와야 해요)</span></label>
+      <div class="row"><input id="snewpw" class="input grow" type="password" placeholder="새 비밀번호 (4자 이상)"><button class="btn" data-act="changepw">바꾸기</button></div>
+    </div>
+    <button class="btn big" style="margin-top:14px" data-act="logout">이 폰에서 나가기</button>
+    <div class="ver">앱 버전 ${APP_VERSION}</div></div>`;
+}
+
+/* ---------- 덮는 창 ---------- */
+function openSheet(html) { closeSheet(); document.body.insertAdjacentHTML('beforeend', `<div class="sheet" id="sheet"><div class="box">${html}</div></div>`); }
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); }
+
+async function openMaterial(id) {
+  const m = S.items.find(x => x.id === id); if (!m) return;
+  const info = [['규격', m.spec], ['단위', m.unit], ['거래처', m.supplier],
+    ['단가', m.unit_price != null ? num(m.unit_price) + '원' : ''], ['보관 위치', m.location], ['메모', m.memo]].filter(r => r[1]);
+  openSheet(`<div class="head"><h2>${esc(m.name)}</h2><button class="btn" data-act="close">닫기</button></div>
+    <div class="bigstock"><div style="color:var(--mute);font-weight:700">지금 재고</div><b>${num(m.stock)}</b><span>${esc(m.unit)}</span></div>
+    <div class="row"><button class="btn primary big" data-move="in" data-id="${m.id}">+ 입고</button>
+      <button class="btn big" style="background:var(--neg);color:#fff" data-move="out" data-id="${m.id}">− 출고</button></div>
+    <div class="card" style="margin-top:12px">
+      ${info.length ? `<dl class="kv" style="margin:0">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<div style="color:var(--mute)">추가 정보 없음</div>'}
+      <button class="btn" style="background:var(--tint);margin-top:12px;width:100%" data-edit="${m.id}">정보 고치기</button></div>
+    <div id="mmoves"><div class="empty">기록 불러오는 중…</div></div>`);
+  try {
+    const list = await api('api_moves', { mid: id });
+    const box = $('#mmoves'); if (box) box.innerHTML = movesHtml(list, false);
+  } catch (e) { toast(e.message); }
+}
+
+function openEdit(id) {
+  const m = id ? S.items.find(x => x.id === id) : { name: '', spec: '', unit: '', supplier: '', unit_price: null, location: '', memo: '' };
+  const f = (k, label, ph = '', type = 'text') => `<label class="f">${label}</label>
+    <input class="input" id="e_${k}" type="${type}" ${type === 'number' ? 'inputmode="decimal"' : ''} placeholder="${ph}" value="${esc(m[k] ?? '')}">`;
+  openSheet(`<div class="head"><h2>${id ? '자재 정보 고치기' : '새 자재 추가'}</h2><button class="btn" data-act="${id ? 'back' : 'close'}" data-id="${id || ''}">취소</button></div>
+    ${f('name', '자재명 *', '예: 모듈, 인버터, 케이블')}
+    <div class="row"><div class="grow">${f('spec', '규격', '예: 640W, 6sq')}</div><div style="width:34%">${f('unit', '단위', 'EA, m, 롤')}</div></div>
+    ${f('supplier', '거래처', '어디서 사는지')}
+    ${f('unit_price', '단가 (원)', '', 'number')}
+    ${f('location', '보관 위치', '예: 창고, 1호차')}
+    ${f('memo', '메모')}
+    <button class="btn primary big" style="margin-top:18px" data-save="${id || ''}">저장</button>
+    ${id ? `<button class="btn danger big" style="margin-top:10px" data-delmat="${id}">이 자재 지우기</button>` : ''}`);
+  setTimeout(() => !id && $('#e_name').focus(), 50);
+}
+
+function openMove(id, kind) {
+  const m = S.items.find(x => x.id === id);
+  const isIn = kind === 'in';
+  openSheet(`<div class="head"><h2>${esc(m.name)} ${isIn ? '입고' : '출고'}</h2><button class="btn" data-act="back" data-id="${id}">취소</button></div>
+    <label class="f">수량 ${m.unit ? `(${esc(m.unit)})` : ''}</label>
+    <input id="mq" class="input qty" type="number" inputmode="decimal" placeholder="0">
+    <div class="steps">${[1, 5, 10, 50].map(n => `<button data-plus="${n}">+${n}</button>`).join('')}</div>
+    <label class="f">날짜</label><input id="md" class="input" type="date" value="${today()}">
+    <label class="f">메모 ${isIn ? '(예: 거래처, 금액)' : '(예: 어느 현장)'}</label><input id="mm" class="input">
+    <button class="btn big ${isIn ? 'primary' : ''}" style="margin-top:18px;${isIn ? '' : 'background:var(--neg);color:#fff'}" data-domove="${kind}" data-id="${id}">${isIn ? '입고 저장' : '출고 저장'}</button>`);
+  setTimeout(() => $('#mq').focus(), 50);
+}
+
+/* ---------- 버튼 처리 ---------- */
+let busy = false;
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || busy) return;
+  const d = b.dataset;
+  try {
+    busy = true;
+    if (d.tab) { S.tab = d.tab; render(); window.scrollTo(0, 0); }
+    else if (d.open) openMaterial(+d.open);
+    else if (d.edit) openEdit(+d.edit);
+    else if (d.move) openMove(+d.id, d.move);
+    else if (d.plus) { const q = $('#mq'); q.value = (Number(q.value) || 0) + Number(d.plus); }
+    else if (d.act === 'close') closeSheet();
+    else if (d.act === 'back') d.id ? openMaterial(+d.id) : closeSheet();
+    else if (d.act === 'add') openEdit(null);
+    else if (d.act === 'reload') { await load(); toast('새로 불러왔어요'); }
+    else if (d.act === 'logout') { if (confirm('이 폰에서 나갈까요? 다시 들어오려면 비밀번호가 필요해요.')) logout(); }
+    else if (d.act === 'savename') { const n = $('#sname').value.trim(); if (!n) return toast('이름을 적어 주세요'); S.name = n; localStorage.setItem('jj_name', n); toast('저장했어요'); }
+    else if (d.act === 'changepw') {
+      const np = $('#snewpw').value;
+      if (np.length < 4) return toast('4자 이상으로 적어 주세요');
+      if (!confirm('회사 비밀번호를 바꿀까요? 다른 사람들에게 새 비밀번호를 알려 줘야 해요.')) return;
+      await api('api_change_pw', { new_pw: np }); S.pw = np; localStorage.setItem('jj_pw', np); $('#snewpw').value = ''; toast('비밀번호를 바꿨어요');
+    }
+    else if ('save' in d) {
+      const m = {}; for (const k of ['name', 'spec', 'unit', 'supplier', 'unit_price', 'location', 'memo']) m[k] = $('#e_' + k).value.trim();
+      if (!m.name) return toast('자재명을 적어 주세요');
+      if (d.save) m.id = +d.save;
+      const id = await api('api_save_material', { m });
+      await load(); toast('저장했어요'); openMaterial(id);
+    }
+    else if (d.delmat) {
+      const m = S.items.find(x => x.id === +d.delmat);
+      if (!confirm(`'${m.name}' 자재를 목록에서 지울까요?`)) return;
+      await api('api_delete_material', { mid: +d.delmat }); closeSheet(); await load(); toast('지웠어요');
+    }
+    else if (d.domove) {
+      const qty = Number($('#mq').value), m = S.items.find(x => x.id === +d.id);
+      if (!(qty > 0)) return toast('수량을 적어 주세요');
+      if (d.domove === 'out' && qty > Number(m.stock) && !confirm(`재고(${num(m.stock)})보다 많이 출고해요. 그래도 저장할까요?`)) return;
+      await api('api_add_move', { mid: +d.id, kind: d.domove, qty, moved_on: $('#md').value || today(), writer: S.name, memo: $('#mm').value.trim() });
+      await load(); toast(d.domove === 'in' ? '입고 저장했어요' : '출고 저장했어요'); openMaterial(+d.id);
+    }
+    else if (d.delmove) {
+      if (!confirm('이 기록을 지울까요? 재고 수량도 다시 계산돼요.')) return;
+      await api('api_delete_move', { move_id: +d.delmove });
+      const mid = +d.mid;
+      await load(); toast('기록을 지웠어요'); if ($('#sheet') && mid) openMaterial(mid);
+    }
+  } catch (err) { toast(err.message); }
+  finally { busy = false; }
+});
+document.addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+
+// 다른 사람이 고친 내용 보이도록: 앱으로 돌아올 때마다 새로 불러오기
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.pw && !$('#sheet')) load(); });
+
+render();
+if (S.pw) load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
