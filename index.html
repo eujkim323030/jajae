@@ -72,21 +72,50 @@
     padding:12px 18px; border-radius:14px; font-weight:700; z-index:20; max-width:90vw; text-align:center}
   .ver{text-align:center; color:var(--mute); font-size:13px; margin-top:24px}
   .hidden{display:none!important}
+  .wrap.wide{max-width:1100px}
+  .seg{display:inline-flex; background:var(--canvas); border-radius:12px; padding:4px}
+  .seg button{padding:8px 14px; border-radius:9px; font-weight:800; color:var(--mute); font-size:15px}
+  .seg button.on{background:var(--ink); color:#fff}
+  table.t{width:100%; border-collapse:collapse; background:var(--canvas); border-radius:16px; overflow:hidden; font-size:16px}
+  .t th{background:var(--tint); text-align:left; padding:12px 14px; font-size:14px; color:var(--body); white-space:nowrap; border-bottom:1px solid var(--line); user-select:none}
+  .t th[data-sort]{cursor:pointer} .t th.sorted{color:var(--ink)}
+  .t td{padding:12px 14px; border-bottom:1px solid #eceee9; white-space:nowrap}
+  .t tr[data-open]{cursor:pointer} .t tr[data-open]:hover td{background:#fafbf9}
+  .t .num{text-align:right} .t .b{font-weight:800} .t .zero{color:var(--neg); font-weight:900}
+  .t .sub{color:var(--mute); font-weight:600}
+  .t tr.sum td{border-top:2px solid var(--line); border-bottom:0; font-weight:800}
+  .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
+  .chips button{background:var(--canvas); border-radius:999px; padding:8px 14px; font-weight:700; font-size:15px}
+  .chips button.on{background:var(--ink); color:#fff}
+  .pill{border-radius:10px; padding:5px 10px; font-weight:800; font-size:14px; background:var(--primary-pale); color:var(--pos-deep); white-space:nowrap}
 </style>
 </head>
 <body>
 <div id="app"></div>
 
 <script>
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const API = 'https://ltkxnuptjsrepduyxdqp.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_cckTlPvlhxpGyw1ML1HI6A_JsNKAyz5';
 
 const S = {
   pw: localStorage.getItem('jj_pw') || '',
   name: localStorage.getItem('jj_name') || '',
-  tab: 'stock', q: '', items: [], moves: [], loaded: false,
+  tab: 'stock', q: '', sq: '', items: [], moves: [], sites: [], loaded: false,
+  view: localStorage.getItem('jj_view') || 'table', sort: { key: 'name', dir: 1 }, reopen: null,
 };
+const isWide = () => innerWidth >= 760;
+const useTable = () => isWide() && S.view === 'table';
+const md = d => { const t = new Date(d + 'T00:00'); return `${t.getMonth()+1}/${t.getDate()}`; };
+const daysAgo = d => (new Date(today() + 'T00:00') - new Date(d + 'T00:00')) / 864e5;
+
+// 엑셀에서 바로 열리는 CSV (한글 깨지지 않게 BOM)
+function downloadCsv(name, rows) {
+  const csv = rows.map(r => r.map(c => { c = String(c ?? ''); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = name + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => { n = Number(n); return Number.isInteger(n) ? n.toLocaleString('ko-KR') : n.toLocaleString('ko-KR', {maximumFractionDigits: 2}); };
@@ -117,7 +146,7 @@ function logout() { S.pw = ''; localStorage.removeItem('jj_pw'); closeSheet(); r
 
 async function load() {
   try {
-    [S.items, S.moves] = await Promise.all([api('api_list'), api('api_moves', { mid: null })]);
+    [S.items, S.moves, S.sites] = await Promise.all([api('api_list'), api('api_moves', { mid: null }), api('api_sites')]);
     S.loaded = true;
   } catch (e) { toast(e.message); }
   render();
@@ -128,14 +157,18 @@ function render() {
   const app = $('#app');
   if (!S.pw) return renderLogin(app);
   if (S.tab === 'stock') app.innerHTML = stockView();
+  else if (S.tab === 'site') app.innerHTML = siteView();
   else if (S.tab === 'log') app.innerHTML = logView();
   else app.innerHTML = setView();
   app.insertAdjacentHTML('beforeend', `<nav class="tabs">
     <button data-tab="stock" class="${S.tab==='stock'?'on':''}">재고</button>
-    <button data-tab="log" class="${S.tab==='log'?'on':''}">입출고 기록</button>
+    <button data-tab="site" class="${S.tab==='site'?'on':''}">현장</button>
+    <button data-tab="log" class="${S.tab==='log'?'on':''}">기록</button>
     <button data-tab="set" class="${S.tab==='set'?'on':''}">설정</button></nav>`);
   const q = $('#q');
   if (q) q.oninput = () => { S.q = q.value; $('#stocklist').innerHTML = stockList(); };
+  const sq = $('#sq');
+  if (sq) sq.oninput = () => { S.sq = sq.value; $('#sitelist').innerHTML = siteList(); };
 }
 
 function renderLogin(app) {
@@ -166,6 +199,7 @@ function stockList() {
   const rows = S.items.filter(m => !q || [m.name, m.spec, m.supplier, m.location].join(' ').toLowerCase().includes(q));
   if (!S.items.length) return `<div class="empty">아직 자재가 없어요.<br>위의 <b>+ 자재 추가</b>를 눌러 주세요.</div>`;
   if (!rows.length) return `<div class="empty">'${esc(S.q)}' 찾는 자재가 없어요</div>`;
+  if (useTable()) return stockTable(rows);
   return rows.map(m => `<button class="card item" data-open="${m.id}">
       <div class="grow"><div class="nm">${esc(m.name)}${m.spec ? ` <span style="font-weight:600;color:var(--body)">${esc(m.spec)}</span>` : ''}</div>
         <div class="sub">${[m.location && '📍 ' + esc(m.location), m.supplier && esc(m.supplier)].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
@@ -173,9 +207,49 @@ function stockList() {
     </button>`).join('');
 }
 
+const COLS = [
+  ['name', '자재명'], ['spec', '규격'], ['stock', '재고', 1], ['unit', '단위'], ['location', '보관 위치'],
+  ['supplier', '거래처'], ['unit_price', '단가', 1], ['value', '재고 금액', 1], ['last', '최근 입출고'],
+];
+const colVal = (m, k) => k === 'value' ? (m.unit_price != null ? Number(m.stock) * Number(m.unit_price) : null)
+  : k === 'last' ? (m.last_move ? m.last_move.moved_on : '') : m[k];
+
+function sortRows(rows) {
+  const { key, dir } = S.sort, isNum = (COLS.find(c => c[0] === key) || [])[2];
+  return [...rows].sort((a, b) => {
+    let x = colVal(a, key), y = colVal(b, key);
+    if (isNum) { x = x == null ? -Infinity : Number(x); y = y == null ? -Infinity : Number(y); return (x - y) * dir; }
+    return String(x ?? '').localeCompare(String(y ?? ''), 'ko') * dir;
+  });
+}
+
+function stockTable(rows) {
+  rows = sortRows(rows);
+  const total = rows.reduce((t, m) => t + (colVal(m, 'value') || 0), 0);
+  const cell = (m, k) => {
+    const v = colVal(m, k);
+    if (k === 'stock') return `<td class="num ${Number(v) <= 0 ? 'zero' : 'b'}">${num(v)}</td>`;
+    if (k === 'unit_price' || k === 'value') return `<td class="num">${v == null ? '' : num(v)}</td>`;
+    if (k === 'last') return `<td>${m.last_move ? md(m.last_move.moved_on) + ' ' + (m.last_move.kind === 'in' ? '입고' : '출고') : ''}</td>`;
+    return `<td class="${k === 'name' ? 'b' : ''}">${esc(v)}</td>`;
+  };
+  return `<table class="t"><tr>${COLS.map(([k, l, n]) => `<th data-sort="${k}" class="${n ? 'num' : ''} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>
+    ${rows.map(m => `<tr data-open="${m.id}">${COLS.map(([k]) => cell(m, k)).join('')}</tr>`).join('')}
+    <tr class="sum"><td>합계</td><td colspan="6"></td><td class="num">${num(total)}</td><td></td></tr></table>
+    <div style="color:var(--mute);font-size:14px;margin-top:10px">열 제목을 누르면 그 기준으로 정렬돼요 · 줄을 누르면 입고/출고</div>`;
+}
+
+function exportStock() {
+  downloadCsv(`자재재고_${today()}`, [COLS.map(c => c[1]),
+    ...sortRows(S.items).map(m => COLS.map(([k]) => k === 'last' ? (m.last_move ? m.last_move.moved_on + ' ' + (m.last_move.kind === 'in' ? '입고' : '출고') : '') : colVal(m, k)))]);
+}
+
 function stockView() {
-  return `<div class="wrap">
-    <div class="row"><h1 class="grow">자재 재고</h1><button class="btn" data-act="reload">↻</button></div>
+  return `<div class="wrap ${useTable() ? 'wide' : ''}">
+    <div class="row"><h1 class="grow">자재 재고</h1>
+      ${isWide() ? `<div class="seg" style="margin-bottom:14px"><button data-view="card" class="${S.view === 'card' ? 'on' : ''}">카드</button><button data-view="table" class="${S.view === 'table' ? 'on' : ''}">표</button></div>
+      <button class="btn" data-act="exportstock" style="margin-bottom:14px">엑셀로 받기</button>` : ''}
+      <button class="btn" data-act="reload" style="margin-bottom:14px">↻</button></div>
     <div class="row"><input id="q" class="input grow" placeholder="🔍 자재 찾기" value="${esc(S.q)}">
       <button class="btn dark" data-act="add" style="white-space:nowrap">+ 자재 추가</button></div>
     <div class="list" id="stocklist">${stockList()}</div></div>`;
@@ -189,7 +263,7 @@ function movesHtml(list, showName) {
     out += `<div class="card mv">
       <span class="badge ${v.kind}">${v.kind === 'in' ? '입고' : '출고'}</span>
       <div class="grow">${showName ? `<div style="font-weight:800">${esc(v.name)} ${esc(v.spec)}</div>` : ''}
-        <div style="font-size:15px;color:var(--mute)">${[esc(v.writer), esc(v.memo)].filter(Boolean).join(' · ')}</div></div>
+        <div style="font-size:15px;color:var(--mute)">${[v.site && '📍 ' + esc(v.site), esc(v.writer), esc(v.memo)].filter(Boolean).join(' · ')}</div></div>
       <b style="font-size:20px;white-space:nowrap">${v.kind === 'in' ? '+' : '−'}${num(v.qty)}<span style="font-size:14px;color:var(--mute)"> ${esc(v.unit)}</span></b>
       <button class="x" data-delmove="${v.id}" data-mid="${v.material_id}" aria-label="기록 지우기">×</button></div>`;
   }
@@ -200,6 +274,48 @@ function logView() {
   return `<div class="wrap">
     <div class="row"><h1 class="grow">입출고 기록</h1><button class="btn" data-act="reload">↻</button></div>
     ${S.loaded ? movesHtml(S.moves, true) : '<div class="empty">불러오는 중…</div>'}</div>`;
+}
+
+function siteList() {
+  if (!S.loaded) return `<div class="empty">불러오는 중…</div>`;
+  if (!S.sites.length) return `<div class="empty">아직 현장 기록이 없어요.<br>자재를 <b>출고</b>할 때 현장을 적으면 여기에 모여요.</div>`;
+  const q = S.sq.trim().toLowerCase();
+  const rows = S.sites.filter(s => !q || s.site.toLowerCase().includes(q));
+  if (!rows.length) return `<div class="empty">'${esc(S.sq)}' 찾는 현장이 없어요</div>`;
+  return rows.map(s => `<button class="card item" data-site-open="${esc(s.site)}">
+      <div class="grow"><div class="nm">${esc(s.site)}</div>
+        <div class="sub">${s.first_on === s.last_on ? md(s.first_on) : md(s.first_on) + ' ~ ' + md(s.last_on)} · 자재 ${s.kinds}종</div></div>
+      ${daysAgo(s.last_on) <= 7 ? '<span class="pill">진행 중</span>' : ''}</button>`).join('');
+}
+
+function siteView() {
+  return `<div class="wrap">
+    <div class="row"><h1 class="grow">현장</h1><button class="btn" data-act="reload">↻</button></div>
+    <input id="sq" class="input" placeholder="🔍 현장 찾기" value="${esc(S.sq)}">
+    <div class="list" id="sitelist">${siteList()}</div></div>`;
+}
+
+async function openSite(site) {
+  S.reopen = () => openSite(site);
+  const s = S.sites.find(x => x.site === site) || { first_on: today(), last_on: today(), count: 0 };
+  openSheet(`<div class="head"><h2>${esc(site)}</h2><button class="btn" data-act="close">닫기</button></div>
+    <div style="color:var(--mute);margin:0 0 14px">${s.first_on === s.last_on ? md(s.first_on) : md(s.first_on) + ' ~ ' + md(s.last_on)} · 출고 ${s.count}번</div>
+    <div id="sitebox"><div class="empty">불러오는 중…</div></div>`);
+  try {
+    const rows = await api('api_site_detail', { site });
+    const total = rows.reduce((t, r) => t + (r.amount == null ? 0 : Number(r.amount)), 0);
+    const box = $('#sitebox'); if (!box) return;
+    box.innerHTML = `<table class="t">
+      <tr><th>자재</th><th class="num">쓴 양</th><th class="num">금액</th></tr>
+      ${rows.map(r => `<tr><td class="b" style="white-space:normal">${esc(r.name)} <span class="sub">${esc(r.spec)}</span></td>
+        <td class="num b">${num(r.qty)} ${esc(r.unit)}</td><td class="num">${r.amount == null ? '' : num(r.amount)}</td></tr>`).join('')}
+      <tr class="sum"><td>합계</td><td></td><td class="num">${num(total)}</td></tr></table>
+      <div style="color:var(--mute);font-size:14px;margin-top:8px">금액 = 쓴 양 × 자재에 적어 둔 단가 (단가 없으면 빈칸)</div>
+      <button class="btn big" style="margin-top:12px" data-site-moves="${esc(site)}">이 현장 출고 기록 보기 (${s.count}건)</button>
+      <button class="btn big" style="margin-top:8px" data-site-export="${esc(site)}">엑셀로 받기</button>
+      <div id="sitemoves"></div>`;
+    box.dataset.rows = JSON.stringify(rows);
+  } catch (e) { toast(e.message); }
 }
 
 function setView() {
@@ -220,6 +336,7 @@ function closeSheet() { const s = $('#sheet'); if (s) s.remove(); }
 
 async function openMaterial(id) {
   const m = S.items.find(x => x.id === id); if (!m) return;
+  S.reopen = () => openMaterial(id);
   const info = [['규격', m.spec], ['단위', m.unit], ['거래처', m.supplier],
     ['단가', m.unit_price != null ? num(m.unit_price) + '원' : ''], ['보관 위치', m.location], ['메모', m.memo]].filter(r => r[1]);
   openSheet(`<div class="head"><h2>${esc(m.name)}</h2><button class="btn" data-act="close">닫기</button></div>
@@ -259,8 +376,11 @@ function openMove(id, kind) {
     <label class="f">수량 ${m.unit ? `(${esc(m.unit)})` : ''}</label>
     <input id="mq" class="input qty" type="number" inputmode="decimal" placeholder="0">
     <div class="steps">${[1, 5, 10, 50].map(n => `<button data-plus="${n}">+${n}</button>`).join('')}</div>
+    ${isIn ? '' : `<label class="f">어느 현장? <span style="font-weight:500">(최근 현장 중 고르거나 새로 적기)</span></label>
+      <input id="ms" class="input" placeholder="예: 청주 공장 지붕">
+      <div class="chips">${S.sites.slice(0, 5).map(s => `<button data-pick-site="${esc(s.site)}">${esc(s.site)}</button>`).join('')}<button data-pick-site="">+ 새 현장</button></div>`}
     <label class="f">날짜</label><input id="md" class="input" type="date" value="${today()}">
-    <label class="f">메모 ${isIn ? '(예: 거래처, 금액)' : '(예: 어느 현장)'}</label><input id="mm" class="input">
+    <label class="f">메모 ${isIn ? '(예: 거래처, 금액)' : ''}</label><input id="mm" class="input">
     <button class="btn big ${isIn ? 'primary' : ''}" style="margin-top:18px;${isIn ? '' : 'background:var(--neg);color:#fff'}" data-domove="${kind}" data-id="${id}">${isIn ? '입고 저장' : '출고 저장'}</button>`);
   setTimeout(() => $('#mq').focus(), 50);
 }
@@ -268,12 +388,27 @@ function openMove(id, kind) {
 /* ---------- 버튼 처리 ---------- */
 let busy = false;
 document.addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b || busy) return;
+  const b = e.target.closest('button, tr[data-open], th[data-sort]'); if (!b || busy) return;
   const d = b.dataset;
   try {
     busy = true;
     if (d.tab) { S.tab = d.tab; render(); window.scrollTo(0, 0); }
     else if (d.open) openMaterial(+d.open);
+    else if (d.sort) { S.sort = { key: d.sort, dir: S.sort.key === d.sort ? -S.sort.dir : 1 }; $('#stocklist').innerHTML = stockList(); }
+    else if (d.view) { S.view = d.view; localStorage.setItem('jj_view', d.view); render(); }
+    else if (d.act === 'exportstock') exportStock();
+    else if (d.siteOpen) openSite(d.siteOpen);
+    else if ('pickSite' in d) {
+      const inp = $('#ms'); inp.value = d.pickSite;
+      document.querySelectorAll('[data-pick-site]').forEach(x => x.classList.toggle('on', x === b && !!d.pickSite));
+      if (!d.pickSite) inp.focus();
+    }
+    else if (d.siteMoves) { $('#sitemoves').innerHTML = movesHtml(await api('api_moves', { mid: null, site: d.siteMoves }), true); b.remove(); }
+    else if (d.siteExport) {
+      const rows = JSON.parse($('#sitebox').dataset.rows || '[]');
+      downloadCsv(`현장자재_${d.siteExport}`, [['자재명', '규격', '쓴 양', '단위', '단가', '금액'],
+        ...rows.map(r => [r.name, r.spec, r.qty, r.unit, r.unit_price, r.amount])]);
+    }
     else if (d.edit) openEdit(+d.edit);
     else if (d.move) openMove(+d.id, d.move);
     else if (d.plus) { const q = $('#mq'); q.value = (Number(q.value) || 0) + Number(d.plus); }
@@ -305,14 +440,13 @@ document.addEventListener('click', async e => {
       const qty = Number($('#mq').value), m = S.items.find(x => x.id === +d.id);
       if (!(qty > 0)) return toast('수량을 적어 주세요');
       if (d.domove === 'out' && qty > Number(m.stock) && !confirm(`재고(${num(m.stock)})보다 많이 출고해요. 그래도 저장할까요?`)) return;
-      await api('api_add_move', { mid: +d.id, kind: d.domove, qty, moved_on: $('#md').value || today(), writer: S.name, memo: $('#mm').value.trim() });
+      await api('api_add_move', { mid: +d.id, kind: d.domove, qty, moved_on: $('#md').value || today(), writer: S.name, memo: $('#mm').value.trim(), site: $('#ms') ? $('#ms').value.trim() : '' });
       await load(); toast(d.domove === 'in' ? '입고 저장했어요' : '출고 저장했어요'); openMaterial(+d.id);
     }
     else if (d.delmove) {
       if (!confirm('이 기록을 지울까요? 재고 수량도 다시 계산돼요.')) return;
       await api('api_delete_move', { move_id: +d.delmove });
-      const mid = +d.mid;
-      await load(); toast('기록을 지웠어요'); if ($('#sheet') && mid) openMaterial(mid);
+      await load(); toast('기록을 지웠어요'); if ($('#sheet') && S.reopen) S.reopen();
     }
   } catch (err) { toast(err.message); }
   finally { busy = false; }
@@ -320,6 +454,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 
 // 다른 사람이 고친 내용 보이도록: 앱으로 돌아올 때마다 새로 불러오기
+let lastWide = isWide();
+addEventListener('resize', () => { if (isWide() !== lastWide) { lastWide = isWide(); if (S.pw) render(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.pw && !$('#sheet')) load(); });
 
 render();
