@@ -82,7 +82,19 @@
   .t td{padding:12px 14px; border-bottom:1px solid #eceee9; white-space:nowrap}
   .t tr[data-open]{cursor:pointer} .t tr[data-open]:hover td{background:#fafbf9}
   .t .num{text-align:right}
-  .t.narrow td, .t.narrow th{padding:11px 10px} .t .b{font-weight:800} .t .zero{color:var(--neg); font-weight:900}
+  /* 폰 표: 줄마다 밀어서 지우기 되도록 div로 */
+  .g{background:var(--canvas); border-radius:16px; overflow:hidden}
+  .g-row{display:grid; grid-template-columns:1fr auto 76px; gap:10px; align-items:center; padding:11px 12px; width:100%; text-align:left}
+  .g-head{background:var(--tint); border-bottom:1px solid var(--line); font-size:14px; font-weight:700; color:var(--body)}
+  .g-head [data-sort]{cursor:pointer} .g-head .sorted{color:var(--ink)}
+  .g .sw + .sw{border-top:1px solid #eceee9}
+  .g .b{font-weight:800} .g .sub{color:var(--mute); font-weight:600} .g .zero{color:var(--neg); font-weight:900}
+  /* 밀어서 지우기 */
+  .sw{position:relative; overflow:hidden}
+  .sw-del{position:absolute; top:0; right:0; bottom:0; width:88px; background:var(--neg); color:#fff; font-weight:800; font-size:16px}
+  .sw-front{position:relative; background:var(--canvas); touch-action:pan-y; transition:transform .2s; will-change:transform}
+  .sw.dragging .sw-front{transition:none}
+  .sw.card-sw{border-radius:20px} .sw.card-sw .sw-front{border-radius:0} .t .b{font-weight:800} .t .zero{color:var(--neg); font-weight:900}
   .t .sub{color:var(--mute); font-weight:600}
   .t tr.sum td{border-top:2px solid var(--line); border-bottom:0; font-weight:800}
   .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
@@ -95,7 +107,7 @@
 <div id="app"></div>
 
 <script>
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 const API = 'https://ltkxnuptjsrepduyxdqp.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_cckTlPvlhxpGyw1ML1HI6A_JsNKAyz5';
 
@@ -201,11 +213,11 @@ function stockList() {
   if (!S.items.length) return `<div class="empty">아직 자재가 없어요.<br>위의 <b>+ 자재 추가</b>를 눌러 주세요.</div>`;
   if (!rows.length) return `<div class="empty">'${esc(S.q)}' 찾는 자재가 없어요</div>`;
   if (useTable()) return stockTable(rows);
-  return rows.map(m => `<button class="card item" data-open="${m.id}">
+  return rows.map(m => `<div class="sw card-sw"><button class="sw-del" data-delmat="${m.id}">삭제</button><button class="card item sw-front" data-open="${m.id}">
       <div class="grow"><div class="nm">${esc(m.name)}${m.spec ? ` <span style="font-weight:600;color:var(--body)">${esc(m.spec)}</span>` : ''}</div>
         <div class="sub">${[m.location && '📍 ' + esc(m.location), m.supplier && esc(m.supplier)].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
       <div class="stock ${Number(m.stock) <= 0 ? 'zero' : ''}"><b>${num(m.stock)}</b><span>${esc(m.unit)}</span></div>
-    </button>`).join('');
+    </button></div>`).join('');
 }
 
 const COLS = [
@@ -226,13 +238,14 @@ function sortRows(rows) {
 
 // 폰: 자재명(규격 아래 줄)·재고(단위 붙임)·보관 위치 세 칸만
 function stockTableNarrow(rows) {
-  const th = (k, l, cls = '') => `<th data-sort="${k}" class="${cls} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-  return `<table class="t narrow"><tr>${th('name', '자재명')}${th('stock', '재고', 'num')}${th('location', '위치')}</tr>
-    ${rows.map(m => `<tr data-open="${m.id}">
-      <td style="white-space:normal"><div class="b">${esc(m.name)}</div>${m.spec ? `<div class="sub" style="font-size:14px">${esc(m.spec)}</div>` : ''}</td>
-      <td class="num"><span class="${Number(m.stock) <= 0 ? 'zero' : 'b'}" style="font-size:18px">${num(m.stock)}</span> <span class="sub" style="font-size:13px">${esc(m.unit)}</span></td>
-      <td style="white-space:normal;color:var(--body)">${esc(m.location)}</td></tr>`).join('')}</table>
-    <div style="color:var(--mute);font-size:14px;margin-top:10px">제목을 누르면 정렬 · 줄을 누르면 입고/출고</div>`;
+  const th = (k, l, cls = '') => `<div data-sort="${k}" class="${cls} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</div>`;
+  return `<div class="g"><div class="g-row g-head">${th('name', '자재명')}${th('stock', '재고', 'num')}${th('location', '위치')}</div>
+    ${rows.map(m => `<div class="sw"><button class="sw-del" data-delmat="${m.id}">삭제</button>
+      <button class="g-row sw-front" data-open="${m.id}">
+        <div><div class="b">${esc(m.name)}</div>${m.spec ? `<div class="sub" style="font-size:14px">${esc(m.spec)}</div>` : ''}</div>
+        <div style="text-align:right;white-space:nowrap"><span class="${Number(m.stock) <= 0 ? 'zero' : 'b'}" style="font-size:18px">${num(m.stock)}</span> <span class="sub" style="font-size:13px">${esc(m.unit)}</span></div>
+        <div style="color:var(--body)">${esc(m.location)}</div></button></div>`).join('')}</div>
+    <div style="color:var(--mute);font-size:14px;margin-top:10px">제목을 누르면 정렬 · 줄을 누르면 입고/출고 · 왼쪽으로 밀면 삭제</div>`;
 }
 
 function stockTable(rows) {
@@ -273,12 +286,12 @@ function movesHtml(list, showName) {
   let out = '', day = '';
   for (const v of list) {
     if (v.moved_on !== day) { day = v.moved_on; out += `<div class="daytitle">${dayLabel(day)}</div>`; }
-    out += `<div class="card mv">
+    out += `<div class="sw card-sw"><button class="sw-del" data-delmove="${v.id}" data-mid="${v.material_id}">삭제</button><div class="card mv sw-front">
       <span class="badge ${v.kind}">${v.kind === 'in' ? '입고' : '출고'}</span>
       <div class="grow">${showName ? `<div style="font-weight:800">${esc(v.name)} ${esc(v.spec)}</div>` : ''}
         <div style="font-size:15px;color:var(--mute)">${[v.site && '📍 ' + esc(v.site), esc(v.writer), esc(v.memo)].filter(Boolean).join(' · ')}</div></div>
       <b style="font-size:20px;white-space:nowrap">${v.kind === 'in' ? '+' : '−'}${num(v.qty)}<span style="font-size:14px;color:var(--mute)"> ${esc(v.unit)}</span></b>
-      <button class="x" data-delmove="${v.id}" data-mid="${v.material_id}" aria-label="기록 지우기">×</button></div>`;
+      <button class="x" data-delmove="${v.id}" data-mid="${v.material_id}" aria-label="기록 지우기">×</button></div></div>`;
   }
   return `<div class="list" style="gap:8px">${out}</div>`;
 }
@@ -399,12 +412,47 @@ function openMove(id, kind) {
 }
 
 /* ---------- 버튼 처리 ---------- */
+/* ---------- 밀어서 지우기: 왼쪽으로 밀면 빨간 [삭제]가 나오고, 눌러야 지워짐 ---------- */
+const SW_W = 88;
+let swOpen = null, swipedAt = 0, drag = null;
+function closeSwipe() { if (swOpen) { swOpen.querySelector('.sw-front').style.transform = ''; swOpen = null; } }
+document.addEventListener('touchstart', e => {
+  const sw = e.target.closest('.sw'); if (!sw || e.target.closest('.sw-del')) return;
+  if (swOpen && swOpen !== sw) closeSwipe();
+  const t = e.touches[0];
+  drag = { sw, x: t.clientX, y: t.clientY, base: swOpen === sw ? -SW_W : 0, dir: null, dx: 0 };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!drag) return;
+  const t = e.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
+  if (!drag.dir) {
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { drag.dir = 'h'; drag.sw.classList.add('dragging'); }
+    else if (Math.abs(dy) > 10) { drag = null; return; }   // 위아래 스크롤
+    else return;
+  }
+  e.preventDefault();
+  drag.dx = dx;
+  const x = Math.max(-SW_W - 20, Math.min(0, drag.base + dx));
+  drag.sw.querySelector('.sw-front').style.transform = `translateX(${x}px)`;
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (!drag) return;
+  const { sw, dir, base, dx } = drag; drag = null;
+  if (dir !== 'h') return;
+  sw.classList.remove('dragging'); swipedAt = Date.now();
+  if (base + dx < -SW_W / 2) { sw.querySelector('.sw-front').style.transform = `translateX(${-SW_W}px)`; swOpen = sw; }
+  else { sw.querySelector('.sw-front').style.transform = ''; if (swOpen === sw) swOpen = null; }
+});
+
 let busy = false;
 document.addEventListener('click', async e => {
-  const b = e.target.closest('button, tr[data-open], th[data-sort]'); if (!b || busy) return;
+  if (Date.now() - swipedAt < 400) return;   // 밀고 난 직후 손 뗄 때 생기는 클릭 무시
+  if (swOpen && !e.target.closest('.sw-del')) { closeSwipe(); return; }   // 열린 줄이 있으면 먼저 닫기만
+  const b = e.target.closest('button, tr[data-open], [data-sort]'); if (!b || busy) return;
   const d = b.dataset;
   try {
     busy = true;
+    if (b.classList.contains('sw-del')) closeSwipe();
     if (d.tab) { S.tab = d.tab; render(); window.scrollTo(0, 0); }
     else if (d.open) openMaterial(+d.open);
     else if (d.sort) { S.sort = { key: d.sort, dir: S.sort.key === d.sort ? -S.sort.dir : 1 }; $('#stocklist').innerHTML = stockList(); }
