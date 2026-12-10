@@ -100,6 +100,35 @@
   .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
   .chips button{background:var(--canvas); border-radius:999px; padding:8px 14px; font-weight:700; font-size:15px}
   .chips button.on{background:var(--ink); color:#fff}
+  .grptitle{font-weight:900; font-size:17px; margin:18px 4px 6px; display:flex; gap:6px; align-items:baseline}
+  .grptitle span{color:var(--mute); font-weight:700; font-size:14px}
+  .list > .grptitle:first-child{margin-top:4px}
+  .g-grp{background:var(--primary-pale); color:var(--pos-deep); font-weight:900; padding:9px 12px; font-size:15px}
+  .t tr.grp td{background:var(--primary-pale); color:var(--pos-deep); font-weight:900; padding:9px 14px}
+  .searchbox{position:relative} .searchbox .clr{position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:22px; color:var(--mute); padding:6px 10px}
+  .chips.grps{margin:12px 0 4px}
+  .chips button.edit{background:transparent; border:2px dashed var(--line); color:var(--body)}
+  .acts{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+  .acts .btn{padding:15px 10px; font-size:17px}
+  /* 수량 한꺼번에 */
+  .bk{display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; padding:10px 12px; background:var(--canvas)}
+  .bk + .bk{border-top:1px solid #eceee9}
+  .bk.changed{background:#fff8d6}
+  .bk .nm{font-weight:800} .bk .sub{color:var(--mute); font-size:14px}
+  .stp{display:flex; align-items:center; gap:4px}
+  .stp button{width:44px; height:44px; border-radius:12px; background:var(--tint); font-size:24px; font-weight:800; line-height:1}
+  .stp input{width:64px; height:44px; text-align:center; font-size:20px; font-weight:900; border:2px solid var(--line); border-radius:12px; padding:0}
+  .stp input:focus{border-color:var(--ink); outline:none}
+  .bkbar{position:sticky; bottom:calc(-20px - env(safe-area-inset-bottom)); margin:12px -16px calc(-20px - env(safe-area-inset-bottom)); padding:12px 16px calc(14px + env(safe-area-inset-bottom)); background:var(--sage); box-shadow:0 -1px 0 var(--line)}
+  .modeseg{display:grid; grid-template-columns:repeat(3,1fr); background:var(--canvas); border-radius:14px; padding:4px; gap:4px}
+  .modeseg button{padding:12px 0; border-radius:10px; font-weight:800; color:var(--mute)}
+  .modeseg button.on.in{background:var(--primary); color:var(--pos-deep)}
+  .modeseg button.on.out{background:var(--neg); color:#fff}
+  .modeseg button.on.adj{background:var(--ink); color:#fff}
+  .chk{display:flex; gap:12px; align-items:center; padding:12px; background:var(--canvas); width:100%; text-align:left}
+  .chk + .chk{border-top:1px solid #eceee9}
+  .chk input{width:24px; height:24px; accent-color:var(--pos-deep); flex:none}
+  .mv[data-editmove]{cursor:pointer}
   .pill{border-radius:10px; padding:5px 10px; font-weight:800; font-size:14px; background:var(--primary-pale); color:var(--pos-deep); white-space:nowrap}
 </style>
 </head>
@@ -107,17 +136,36 @@
 <div id="app"></div>
 
 <script>
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const API = 'https://ltkxnuptjsrepduyxdqp.supabase.co/rest/v1/rpc/';
 const KEY = 'sb_publishable_cckTlPvlhxpGyw1ML1HI6A_JsNKAyz5';
 
 const S = {
   pw: localStorage.getItem('jj_pw') || '',
   name: localStorage.getItem('jj_name') || '',
-  tab: 'stock', q: '', sq: '', items: [], moves: [], sites: [], loaded: false,
+  tab: 'stock', q: '', sq: '', lq: '', items: [], moves: [], sites: [], groups: [], grp: 'all', loaded: false,
+  bulk: null, gsel: null, mv: {}, returnTo: null,
   view: localStorage.getItem('jj_view') || 'table', sort: { key: 'name', dir: 1 }, reopen: null,
 };
 const isWide = () => innerWidth >= 760;
+// 검색: 글자 그대로 또는 초성(ㄷㅌ → 닥트)
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const cho = t => [...t].map(c => { const k = c.charCodeAt(0) - 0xAC00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
+function hit(text, q) {
+  q = q.trim().toLowerCase(); if (!q) return true;
+  text = String(text).toLowerCase();
+  if (text.includes(q)) return true;
+  const nq = q.replace(/\s/g, '');
+  return /^[ㄱ-ㅎ]+$/.test(nq) && cho(text).replace(/\s/g, '').includes(nq);
+}
+const ko = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'ko', { numeric: true });
+const grpName = id => (S.groups.find(g => g.id === id) || {}).name || '';
+// 목록 순서대로 묶기 (목록 없는 자재는 맨 끝 '미분류')
+function byGroup(rows) {
+  const out = S.groups.map(g => ({ id: g.id, name: g.name, rows: rows.filter(m => m.group_id === g.id) }));
+  out.push({ id: 'none', name: '미분류', rows: rows.filter(m => !S.groups.some(g => g.id === m.group_id)) });
+  return out.filter(x => x.rows.length);
+}
 const useTable = () => S.view === 'table';
 const md = d => { const t = new Date(d + 'T00:00'); return `${t.getMonth()+1}/${t.getDate()}`; };
 const daysAgo = d => (new Date(today() + 'T00:00') - new Date(d + 'T00:00')) / 864e5;
@@ -159,7 +207,8 @@ function logout() { S.pw = ''; localStorage.removeItem('jj_pw'); closeSheet(); r
 
 async function load() {
   try {
-    [S.items, S.moves, S.sites] = await Promise.all([api('api_list'), api('api_moves', { mid: null }), api('api_sites')]);
+    [S.items, S.moves, S.sites, S.groups] = await Promise.all([api('api_list'), api('api_moves', { mid: null }), api('api_sites'), api('api_groups')]);
+    if (S.grp !== 'all' && S.grp !== 'none' && !S.groups.some(g => g.id === S.grp)) S.grp = 'all';
     S.loaded = true;
   } catch (e) { toast(e.message); }
   render();
@@ -180,6 +229,8 @@ function render() {
     <button data-tab="set" class="${S.tab==='set'?'on':''}">설정</button></nav>`);
   const q = $('#q');
   if (q) q.oninput = () => { S.q = q.value; $('#stocklist').innerHTML = stockList(); };
+  const lq = $('#lq');
+  if (lq) lq.oninput = () => { S.lq = lq.value; $('#loglist').innerHTML = logList(); };
   const sq = $('#sq');
   if (sq) sq.oninput = () => { S.sq = sq.value; $('#sitelist').innerHTML = siteList(); };
 }
@@ -208,16 +259,16 @@ function renderLogin(app) {
 
 function stockList() {
   if (!S.loaded) return `<div class="empty">불러오는 중…</div>`;
-  const q = S.q.trim().toLowerCase();
-  const rows = S.items.filter(m => !q || [m.name, m.spec, m.supplier, m.location].join(' ').toLowerCase().includes(q));
+  const rows = S.items.filter(m => (S.grp === 'all' || (S.grp === 'none' ? !S.groups.some(g => g.id === m.group_id) : m.group_id === S.grp))
+    && hit([m.name, m.spec, m.supplier, m.location, grpName(m.group_id)].join(' '), S.q));
   if (!S.items.length) return `<div class="empty">아직 자재가 없어요.<br>위의 <b>+ 자재 추가</b>를 눌러 주세요.</div>`;
-  if (!rows.length) return `<div class="empty">'${esc(S.q)}' 찾는 자재가 없어요</div>`;
+  if (!rows.length) return `<div class="empty">${S.q.trim() ? `'${esc(S.q)}' 찾는 자재가 없어요` : '이 목록에 자재가 없어요'}</div>`;
   if (useTable()) return stockTable(rows);
-  return rows.map(m => `<div class="sw card-sw"><button class="sw-del" data-delmat="${m.id}">삭제</button><button class="card item sw-front" data-open="${m.id}">
+  return byGroup(sortRows(rows)).map(g => `<div class="grptitle">${esc(g.name)} <span>${g.rows.length}종</span></div>` + g.rows.map(m => `<div class="sw card-sw"><button class="sw-del" data-delmat="${m.id}">삭제</button><button class="card item sw-front" data-open="${m.id}">
       <div class="grow"><div class="nm">${esc(m.name)}${m.spec ? ` <span style="font-weight:600;color:var(--body)">${esc(m.spec)}</span>` : ''}</div>
         <div class="sub">${[m.location && '📍 ' + esc(m.location), m.supplier && esc(m.supplier)].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
       <div class="stock ${Number(m.stock) <= 0 ? 'zero' : ''}"><b>${num(m.stock)}</b><span>${esc(m.unit)}</span></div>
-    </button></div>`).join('');
+    </button></div>`).join('')).join('');
 }
 
 const COLS = [
@@ -232,7 +283,7 @@ function sortRows(rows) {
   return [...rows].sort((a, b) => {
     let x = colVal(a, key), y = colVal(b, key);
     if (isNum) { x = x == null ? -Infinity : Number(x); y = y == null ? -Infinity : Number(y); return (x - y) * dir; }
-    return String(x ?? '').localeCompare(String(y ?? ''), 'ko') * dir;
+    return ko(x, y) * dir;
   });
 }
 
@@ -240,11 +291,11 @@ function sortRows(rows) {
 function stockTableNarrow(rows) {
   const th = (k, l, cls = '') => `<div data-sort="${k}" class="${cls} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</div>`;
   return `<div class="g"><div class="g-row g-head">${th('name', '자재명')}${th('stock', '재고', 'num')}${th('location', '위치')}</div>
-    ${rows.map(m => `<div class="sw"><button class="sw-del" data-delmat="${m.id}">삭제</button>
+    ${byGroup(rows).map(g => `<div class="g-grp">${esc(g.name)} · ${g.rows.length}종</div>` + g.rows.map(m => `<div class="sw"><button class="sw-del" data-delmat="${m.id}">삭제</button>
       <button class="g-row sw-front" data-open="${m.id}">
         <div><div class="b">${esc(m.name)}</div>${m.spec ? `<div class="sub" style="font-size:14px">${esc(m.spec)}</div>` : ''}</div>
         <div style="text-align:right;white-space:nowrap"><span class="${Number(m.stock) <= 0 ? 'zero' : 'b'}" style="font-size:18px">${num(m.stock)}</span> <span class="sub" style="font-size:13px">${esc(m.unit)}</span></div>
-        <div style="color:var(--body)">${esc(m.location)}</div></button></div>`).join('')}</div>
+        <div style="color:var(--body)">${esc(m.location)}</div></button></div>`).join('')).join('')}</div>
     <div style="color:var(--mute);font-size:14px;margin-top:10px">제목을 누르면 정렬 · 줄을 누르면 입고/출고 · 왼쪽으로 밀면 삭제</div>`;
 }
 
@@ -260,14 +311,14 @@ function stockTable(rows) {
     return `<td class="${k === 'name' ? 'b' : ''}">${esc(v)}</td>`;
   };
   return `<table class="t"><tr>${COLS.map(([k, l, n]) => `<th data-sort="${k}" class="${n ? 'num' : ''} ${S.sort.key === k ? 'sorted' : ''}">${l}${S.sort.key === k ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr>
-    ${rows.map(m => `<tr data-open="${m.id}">${COLS.map(([k]) => cell(m, k)).join('')}</tr>`).join('')}
+    ${byGroup(rows).map(g => `<tr class="grp"><td colspan="9">${esc(g.name)} · ${g.rows.length}종</td></tr>` + g.rows.map(m => `<tr data-open="${m.id}">${COLS.map(([k]) => cell(m, k)).join('')}</tr>`).join('')).join('')}
     <tr class="sum"><td>합계</td><td colspan="6"></td><td class="num">${num(total)}</td><td></td></tr></table>
     <div style="color:var(--mute);font-size:14px;margin-top:10px">열 제목을 누르면 그 기준으로 정렬돼요 · 줄을 누르면 입고/출고</div>`;
 }
 
 function exportStock() {
-  downloadCsv(`자재재고_${today()}`, [COLS.map(c => c[1]),
-    ...sortRows(S.items).map(m => COLS.map(([k]) => k === 'last' ? (m.last_move ? m.last_move.moved_on + ' ' + (m.last_move.kind === 'in' ? '입고' : '출고') : '') : colVal(m, k)))]);
+  downloadCsv(`자재재고_${today()}`, [['목록', ...COLS.map(c => c[1])],
+    ...byGroup(sortRows(S.items)).flatMap(g => g.rows.map(m => [g.name, ...COLS.map(([k]) => k === 'last' ? (m.last_move ? m.last_move.moved_on + ' ' + (m.last_move.kind === 'in' ? '입고' : '출고') : '') : colVal(m, k))]))]);
 }
 
 function stockView() {
@@ -276,8 +327,15 @@ function stockView() {
       <div class="seg" style="margin-bottom:14px"><button data-view="card" class="${S.view === 'card' ? 'on' : ''}">카드</button><button data-view="table" class="${S.view === 'table' ? 'on' : ''}">표</button></div>
       ${isWide() ? `<button class="btn" data-act="exportstock" style="margin-bottom:14px">엑셀로 받기</button>` : ''}
       <button class="btn" data-act="reload" style="margin-bottom:14px">↻</button></div>
-    <div class="row"><input id="q" class="input grow" placeholder="🔍 자재 찾기" value="${esc(S.q)}">
-      <button class="btn dark" data-act="add" style="white-space:nowrap">+ 자재 추가</button></div>
+    <div class="searchbox"><input id="q" class="input" placeholder="🔍 자재 찾기 (초성도 돼요: ㄷㅌ)" value="${esc(S.q)}" style="padding-right:44px">
+      <button class="clr" data-act="clearq" aria-label="검색 지우기">×</button></div>
+    <div class="chips grps">
+      <button data-grp="all" class="${S.grp === 'all' ? 'on' : ''}">전체 ${S.items.length}</button>
+      ${S.groups.map(g => `<button data-grp="${g.id}" class="${S.grp === g.id ? 'on' : ''}">${esc(g.name)}</button>`).join('')}
+      ${S.items.some(m => !S.groups.some(g => g.id === m.group_id)) ? `<button data-grp="none" class="${S.grp === 'none' ? 'on' : ''}">미분류</button>` : ''}
+      <button class="edit" data-act="groups">✎ 목록 편집</button></div>
+    <div class="acts"><button class="btn dark" data-act="add">+ 자재 추가</button>
+      <button class="btn primary" data-act="bulk">수량 한꺼번에</button></div>
     <div class="list" id="stocklist">${stockList()}</div></div>`;
 }
 
@@ -285,8 +343,9 @@ function movesHtml(list, showName) {
   if (!list.length) return `<div class="empty">입출고 기록이 없어요</div>`;
   let out = '', day = '';
   for (const v of list) {
+    S.mv[v.id] = v;
     if (v.moved_on !== day) { day = v.moved_on; out += `<div class="daytitle">${dayLabel(day)}</div>`; }
-    out += `<div class="sw card-sw"><button class="sw-del" data-delmove="${v.id}" data-mid="${v.material_id}">삭제</button><div class="card mv sw-front">
+    out += `<div class="sw card-sw"><button class="sw-del" data-delmove="${v.id}" data-mid="${v.material_id}">삭제</button><div class="card mv sw-front" data-editmove="${v.id}">
       <span class="badge ${v.kind}">${v.kind === 'in' ? '입고' : '출고'}</span>
       <div class="grow">${showName ? `<div style="font-weight:800">${esc(v.name)} ${esc(v.spec)}</div>` : ''}
         <div style="font-size:15px;color:var(--mute)">${[v.site && '📍 ' + esc(v.site), esc(v.writer), esc(v.memo)].filter(Boolean).join(' · ')}</div></div>
@@ -296,10 +355,38 @@ function movesHtml(list, showName) {
   return `<div class="list" style="gap:8px">${out}</div>`;
 }
 
+function logList() {
+  if (!S.loaded) return '<div class="empty">불러오는 중…</div>';
+  const rows = S.moves.filter(v => hit([v.name, v.spec, v.site, v.writer, v.memo, v.kind === 'in' ? '입고' : '출고'].join(' '), S.lq));
+  if (S.lq.trim() && !rows.length) return `<div class="empty">'${esc(S.lq)}' 찾는 기록이 없어요</div>`;
+  return movesHtml(rows, true);
+}
+
 function logView() {
   return `<div class="wrap">
     <div class="row"><h1 class="grow">입출고 기록</h1><button class="btn" data-act="reload">↻</button></div>
-    ${S.loaded ? movesHtml(S.moves, true) : '<div class="empty">불러오는 중…</div>'}</div>`;
+    <div class="searchbox"><input id="lq" class="input" placeholder="🔍 자재·현장·이름으로 찾기" value="${esc(S.lq)}" style="padding-right:44px">
+      <button class="clr" data-act="clearlq" aria-label="검색 지우기">×</button></div>
+    <div style="color:var(--mute);font-size:14px;margin:8px 4px 0">기록을 누르면 수량을 고칠 수 있어요</div>
+    <div id="loglist">${logList()}</div></div>`;
+}
+
+function openEditMove(id) {
+  const v = S.mv[id]; if (!v) return;
+  const back = $('#sheet') ? S.reopen : null;
+  const isOut = v.kind === 'out';
+  openSheet(`<div class="head"><h2>기록 고치기</h2><button class="btn" data-act="backmove">취소</button></div>
+    <div class="row" style="margin:4px 0 2px"><span class="badge ${v.kind}">${isOut ? '출고' : '입고'}</span><b>${esc(v.name)} ${esc(v.spec)}</b></div>
+    <label class="f">수량 ${v.unit ? `(${esc(v.unit)})` : ''}</label>
+    <input id="mq" class="input qty" type="number" inputmode="decimal" value="${num(v.qty).replace(/,/g, '')}">
+    <div class="steps">${[-1, 1, 5, 10].map(n => `<button data-plus="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>
+    ${isOut ? `<label class="f">현장</label><input id="ms" class="input" value="${esc(v.site)}">
+      <div class="chips">${S.sites.slice(0, 5).map(s => `<button data-pick-site="${esc(s.site)}" class="${s.site === v.site ? 'on' : ''}">${esc(s.site)}</button>`).join('')}</div>` : ''}
+    <label class="f">날짜</label><input id="md" class="input" type="date" value="${v.moved_on}">
+    <label class="f">메모</label><input id="mm" class="input" value="${esc(v.memo)}">
+    <button class="btn primary big" style="margin-top:18px" data-savemove="${v.id}">저장</button>
+    <button class="btn danger big" style="margin-top:10px" data-delmove="${v.id}" data-mid="${v.material_id}">이 기록 지우기</button>`);
+  S.editing = true; S.returnTo = back;
 }
 
 function siteList() {
@@ -357,13 +444,13 @@ function setView() {
 }
 
 /* ---------- 덮는 창 ---------- */
-function openSheet(html) { closeSheet(); document.body.insertAdjacentHTML('beforeend', `<div class="sheet" id="sheet"><div class="box">${html}</div></div>`); }
-function closeSheet() { const s = $('#sheet'); if (s) s.remove(); }
+function openSheet(html) { closeSheet(); S.editing = false; document.body.insertAdjacentHTML('beforeend', `<div class="sheet" id="sheet"><div class="box">${html}</div></div>`); }
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); S.editing = false; }
 
 async function openMaterial(id) {
   const m = S.items.find(x => x.id === id); if (!m) return;
   S.reopen = () => openMaterial(id);
-  const info = [['규격', m.spec], ['단위', m.unit], ['거래처', m.supplier],
+  const info = [['목록', grpName(m.group_id)], ['규격', m.spec], ['단위', m.unit], ['거래처', m.supplier],
     ['단가', m.unit_price != null ? num(m.unit_price) + '원' : ''], ['보관 위치', m.location], ['메모', m.memo]].filter(r => r[1]);
   openSheet(`<div class="head"><h2>${esc(m.name)}</h2><button class="btn" data-act="close">닫기</button></div>
     <div class="bigstock"><div style="color:var(--mute);font-weight:700">지금 재고</div><b>${num(m.stock)}</b><span>${esc(m.unit)}</span></div>
@@ -380,11 +467,15 @@ async function openMaterial(id) {
 }
 
 function openEdit(id) {
-  const m = id ? S.items.find(x => x.id === id) : { name: '', spec: '', unit: '', supplier: '', unit_price: null, location: '', memo: '' };
+  const m = id ? S.items.find(x => x.id === id) : { name: '', spec: '', unit: '', supplier: '', unit_price: null, location: '', memo: '',
+    group_id: typeof S.grp === 'number' ? S.grp : null };
   const f = (k, label, ph = '', type = 'text') => `<label class="f">${label}</label>
     <input class="input" id="e_${k}" type="${type}" ${type === 'number' ? 'inputmode="decimal"' : ''} placeholder="${ph}" value="${esc(m[k] ?? '')}">`;
   openSheet(`<div class="head"><h2>${id ? '자재 정보 고치기' : '새 자재 추가'}</h2><button class="btn" data-act="${id ? 'back' : 'close'}" data-id="${id || ''}">취소</button></div>
     ${f('name', '자재명 *', '예: 모듈, 인버터, 케이블')}
+    <label class="f">목록</label>
+    <select class="input" id="e_group_id"><option value="">미분류</option>
+      ${S.groups.map(g => `<option value="${g.id}" ${g.id === m.group_id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
     <div class="row"><div class="grow">${f('spec', '규격', '예: 640W, 6sq')}</div><div style="width:34%">${f('unit', '단위', 'EA, m, 롤')}</div></div>
     ${f('supplier', '거래처', '어디서 사는지')}
     ${f('unit_price', '단가 (원)', '', 'number')}
@@ -401,7 +492,7 @@ function openMove(id, kind) {
   openSheet(`<div class="head"><h2>${esc(m.name)} ${isIn ? '입고' : '출고'}</h2><button class="btn" data-act="back" data-id="${id}">취소</button></div>
     <label class="f">수량 ${m.unit ? `(${esc(m.unit)})` : ''}</label>
     <input id="mq" class="input qty" type="number" inputmode="decimal" placeholder="0">
-    <div class="steps">${[1, 5, 10, 50].map(n => `<button data-plus="${n}">+${n}</button>`).join('')}</div>
+    <div class="steps">${[-1, 1, 5, 10, 50].map(n => `<button data-plus="${n}">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>
     ${isIn ? '' : `<label class="f">어느 현장? <span style="font-weight:500">(최근 현장 중 고르거나 새로 적기)</span></label>
       <input id="ms" class="input" placeholder="예: 청주 공장 지붕">
       <div class="chips">${S.sites.slice(0, 5).map(s => `<button data-pick-site="${esc(s.site)}">${esc(s.site)}</button>`).join('')}<button data-pick-site="">+ 새 현장</button></div>`}
@@ -409,6 +500,118 @@ function openMove(id, kind) {
     <label class="f">메모 ${isIn ? '(예: 거래처, 금액)' : ''}</label><input id="mm" class="input">
     <button class="btn big ${isIn ? 'primary' : ''}" style="margin-top:18px;${isIn ? '' : 'background:var(--neg);color:#fff'}" data-domove="${kind}" data-id="${id}">${isIn ? '입고 저장' : '출고 저장'}</button>`);
   setTimeout(() => $('#mq').focus(), 50);
+}
+
+/* ---------- 목록 편집 ---------- */
+function openGroups() {
+  const cnt = id => S.items.filter(m => m.group_id === id).length;
+  openSheet(`<div class="head"><h2>목록 편집</h2><button class="btn" data-act="close">닫기</button></div>
+    <div style="color:var(--mute);margin:0 0 12px">비슷한 자재끼리 묶는 목록이에요. 누르면 이름과 들어갈 자재를 고쳐요.</div>
+    <div class="g">${S.groups.length ? S.groups.map((g, i) => `<div class="bk">
+      <button class="grow" style="text-align:left" data-gedit="${g.id}"><span class="nm">${esc(g.name)}</span> <span class="sub">${cnt(g.id)}종 ›</span></button>
+      <div class="stp"><button data-gmove="${g.id}" data-d="-1" ${i === 0 ? 'disabled style="opacity:.3"' : ''} aria-label="위로">▲</button>
+        <button data-gmove="${g.id}" data-d="1" ${i === S.groups.length - 1 ? 'disabled style="opacity:.3"' : ''} aria-label="아래로">▼</button></div></div>`).join('')
+      : '<div class="empty">아직 목록이 없어요</div>'}</div>
+    <button class="btn primary big" style="margin-top:14px" data-gedit="new">+ 새 목록 만들기</button>`);
+}
+
+function openGroupEdit(gid) {
+  const g = gid ? S.groups.find(x => x.id === gid) : { name: '' };
+  S.gsel = new Set(gid ? S.items.filter(m => m.group_id === gid).map(m => m.id) : []);
+  openSheet(`<div class="head"><h2>${gid ? '목록 고치기' : '새 목록'}</h2><button class="btn" data-act="groups">취소</button></div>
+    <label class="f">목록 이름</label><input id="gname" class="input" value="${esc(g.name)}" placeholder="예: 전선, 트레이, 소모품">
+    <label class="f">이 목록에 넣을 자재 <span id="gcount" style="font-weight:500"></span></label>
+    <input id="gq" class="input" placeholder="🔍 자재 찾기">
+    <div class="g" style="margin-top:10px" id="glist"></div>
+    <div class="bkbar"><button class="btn primary big" data-gsave="${gid || ''}">저장</button>
+    ${gid ? `<button class="btn danger big" style="margin-top:8px" data-gdel="${gid}">이 목록 지우기</button>` : ''}</div>`);
+  const draw = () => {
+    const q = $('#gq').value;
+    $('#glist').innerHTML = sortRows(S.items).filter(m => hit(m.name + ' ' + m.spec, q))
+      .sort((a, b) => (S.gsel.has(b.id) - S.gsel.has(a.id)))
+      .map(m => `<label class="chk"><input type="checkbox" data-gpick="${m.id}" ${S.gsel.has(m.id) ? 'checked' : ''}>
+        <span class="grow"><b>${esc(m.name)}</b> <span style="color:var(--mute)">${esc(m.spec)}</span>
+        ${m.group_id && m.group_id !== gid && grpName(m.group_id) ? `<div style="color:var(--mute);font-size:14px">지금: ${esc(grpName(m.group_id))}</div>` : ''}</span></label>`).join('')
+      || '<div class="empty">찾는 자재가 없어요</div>';
+    $('#gcount').textContent = `(${S.gsel.size}개 골랐어요)`;
+  };
+  $('#gq').oninput = draw; draw();
+  if (!gid) setTimeout(() => $('#gname').focus(), 50);
+}
+document.addEventListener('change', e => {
+  const c = e.target.closest('[data-gpick]'); if (!c) return;
+  c.checked ? S.gsel.add(+c.dataset.gpick) : S.gsel.delete(+c.dataset.gpick);
+  $('#gcount').textContent = `(${S.gsel.size}개 골랐어요)`;
+});
+
+/* ---------- 수량 한꺼번에: 목록을 쭉 보면서 −/+ 로 고치고 한 번에 저장 ---------- */
+const BULK = { in: '입고', out: '출고', adj: '재고 맞추기' };
+function bulkChanged() {
+  const b = S.bulk; return S.items.filter(m => {
+    const v = b.vals[m.id]; if (v === undefined || v === '') return false;
+    return b.mode === 'adj' ? Number(v) !== Number(m.stock) : Number(v) > 0;
+  });
+}
+function openBulk(mode) {
+  S.bulk = { mode: mode || (S.bulk && S.bulk.mode) || 'in', vals: {}, q: '' };
+  const b = S.bulk;
+  openSheet(`<div class="head"><h2>수량 한꺼번에</h2><button class="btn" data-act="bulkclose">닫기</button></div>
+    <div class="modeseg">${Object.entries(BULK).map(([k, l]) => `<button data-bmode="${k}" class="${k} ${b.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div style="color:var(--body);font-size:15px;margin:10px 4px">${b.mode === 'in' ? '들어온 수량만 적으세요. 안 들어온 자재는 비워 두면 돼요.'
+      : b.mode === 'out' ? '현장에 가져간 수량만 적으세요. 안 가져간 자재는 비워 두면 돼요.'
+      : '창고에서 세어 본 <b>실제 수량</b>으로 고치세요. 차이만큼 자동으로 입고/출고가 기록돼요.'}</div>
+    ${b.mode === 'out' ? `<label class="f" style="margin-top:4px">어느 현장?</label><input id="bsite" class="input" placeholder="예: 청주 공장 지붕">
+      <div class="chips">${S.sites.slice(0, 5).map(s => `<button data-bpick-site="${esc(s.site)}">${esc(s.site)}</button>`).join('')}</div>` : ''}
+    ${b.mode !== 'adj' ? `<label class="f">날짜</label><input id="bdate" class="input" type="date" value="${today()}">` : ''}
+    <div class="searchbox" style="margin-top:12px"><input id="bq" class="input" placeholder="🔍 자재 찾기" style="padding-right:44px">
+      <button class="clr" data-act="clearbq" aria-label="검색 지우기">×</button></div>
+    <div id="blist" style="margin-top:10px"></div>
+    <div class="bkbar"><button class="btn big ${b.mode === 'in' ? 'primary' : b.mode === 'out' ? '' : 'dark'}" id="bsave" data-act="bulksave"
+      style="${b.mode === 'out' ? 'background:var(--neg);color:#fff' : ''}"></button></div>`);
+  $('#bq').oninput = () => { b.q = $('#bq').value; drawBulk(); };
+  drawBulk();
+}
+function bulkRow(m) {
+  const b = S.bulk, v = b.vals[m.id] ?? (b.mode === 'adj' ? num(m.stock).replace(/,/g, '') : '');
+  return `<div class="bk ${bulkChanged().includes(m) ? 'changed' : ''}" data-brow="${m.id}">
+    <div style="min-width:0"><div class="nm">${esc(m.name)}</div>
+      <div class="sub">${esc(m.spec)}${m.spec ? ' · ' : ''}지금 <b style="color:var(--ink)">${num(m.stock)}</b> ${esc(m.unit)}</div></div>
+    <div class="stp"><button data-bstep="${m.id}" data-d="-1" aria-label="하나 빼기">−</button>
+      <input type="number" inputmode="decimal" min="0" data-bval="${m.id}" value="${v}" placeholder="0">
+      <button data-bstep="${m.id}" data-d="1" aria-label="하나 더하기">+</button></div></div>`;
+}
+function drawBulk() {
+  const b = S.bulk, rows = sortRows(S.items).filter(m => hit([m.name, m.spec, m.location, grpName(m.group_id)].join(' '), b.q));
+  $('#blist').innerHTML = rows.length ? byGroup(rows).map(g => `<div class="grptitle">${esc(g.name)}</div><div class="g">${g.rows.map(bulkRow).join('')}</div>`).join('')
+    : '<div class="empty">찾는 자재가 없어요</div>';
+  bulkFooter();
+}
+function bulkFooter() {
+  const n = bulkChanged().length, btn = $('#bsave'); if (!btn) return;
+  btn.textContent = n ? `${n}개 자재 ${BULK[S.bulk.mode]} 저장` : '수량을 적으면 저장할 수 있어요';
+  btn.disabled = !n; btn.style.opacity = n ? 1 : .45;
+}
+document.addEventListener('input', e => {
+  const i = e.target.closest('[data-bval]'); if (!i || !S.bulk) return;
+  S.bulk.vals[i.dataset.bval] = i.value;
+  const m = S.items.find(x => x.id === +i.dataset.bval);
+  i.closest('.bk').classList.toggle('changed', bulkChanged().includes(m)); bulkFooter();
+});
+async function saveBulk() {
+  const b = S.bulk, list = bulkChanged(), date = $('#bdate') ? $('#bdate').value || today() : today();
+  const site = $('#bsite') ? $('#bsite').value.trim() : '';
+  const moves = list.map(m => {
+    const v = Number(b.vals[m.id]);
+    if (b.mode === 'adj') { const diff = v - Number(m.stock); return { mid: m.id, kind: diff > 0 ? 'in' : 'out', qty: Math.abs(diff), moved_on: date, writer: S.name, memo: '재고 맞추기', site: '' }; }
+    return { mid: m.id, kind: b.mode, qty: v, moved_on: date, writer: S.name, memo: '', site };
+  });
+  const over = b.mode === 'out' ? list.filter(m => Number(b.vals[m.id]) > Number(m.stock)).length : 0;
+  let msg = `${list.length}개 자재를 ${BULK[b.mode]}로 저장할까요?`;
+  if (b.mode === 'out' && !site) msg += '\n(현장을 안 적었어요)';
+  if (over) msg += `\n(${over}개는 재고보다 많이 나가요)`;
+  if (!confirm(msg)) return;
+  await api('api_add_moves', { moves });
+  S.bulk = null; closeSheet(); await load(); toast(`${list.length}개 자재 저장했어요`);
 }
 
 /* ---------- 버튼 처리 ---------- */
@@ -448,13 +651,58 @@ let busy = false;
 document.addEventListener('click', async e => {
   if (Date.now() - swipedAt < 400) return;   // 밀고 난 직후 손 뗄 때 생기는 클릭 무시
   if (swOpen && !e.target.closest('.sw-del')) { closeSwipe(); return; }   // 열린 줄이 있으면 먼저 닫기만
-  const b = e.target.closest('button, tr[data-open], [data-sort]'); if (!b || busy) return;
+  const b = e.target.closest('button, tr[data-open], [data-sort], [data-editmove]'); if (!b || busy || b.disabled) return;
   const d = b.dataset;
   try {
     busy = true;
     if (b.classList.contains('sw-del')) closeSwipe();
     if (d.tab) { S.tab = d.tab; render(); window.scrollTo(0, 0); }
     else if (d.open) openMaterial(+d.open);
+    else if (d.editmove) openEditMove(+d.editmove);
+    else if (d.grp) { S.grp = d.grp === 'all' || d.grp === 'none' ? d.grp : +d.grp; render(); }
+    else if (d.act === 'clearq') { S.q = ''; render(); }
+    else if (d.act === 'clearlq') { S.lq = ''; render(); }
+    else if (d.act === 'groups') openGroups();
+    else if (d.gedit) openGroupEdit(d.gedit === 'new' ? null : +d.gedit);
+    else if (d.gmove) {
+      const ids = S.groups.map(g => g.id), i = ids.indexOf(+d.gmove), j = i + Number(d.d);
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      await api('api_order_groups', { ids }); await load(); openGroups();
+    }
+    else if ('gsave' in d) {
+      const name = $('#gname').value.trim(); if (!name) return toast('목록 이름을 적어 주세요');
+      await api('api_save_group', { gid: d.gsave ? +d.gsave : null, name, material_ids: [...S.gsel] });
+      await load(); toast('목록을 저장했어요'); openGroups();
+    }
+    else if (d.gdel) {
+      if (!confirm(`'${grpName(+d.gdel)}' 목록을 지울까요? 안에 있던 자재는 지워지지 않고 '미분류'로 가요.`)) return;
+      await api('api_delete_group', { gid: +d.gdel }); await load(); toast('목록을 지웠어요'); openGroups();
+    }
+    else if (d.act === 'bulk') openBulk('in');
+    else if (d.bmode) {
+      if (d.bmode === S.bulk.mode) return;
+      if (bulkChanged().length && !confirm('적은 수량이 지워져요. 바꿀까요?')) return;
+      openBulk(d.bmode);
+    }
+    else if (d.bstep) {
+      const m = S.items.find(x => x.id === +d.bstep), i = b.parentElement.querySelector('input');
+      const cur = i.value === '' ? (S.bulk.mode === 'adj' ? Number(m.stock) : 0) : Number(i.value);
+      i.value = Math.max(0, cur + Number(d.d)); i.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    else if ('bpickSite' in d) {
+      $('#bsite').value = d.bpickSite;
+      document.querySelectorAll('[data-bpick-site]').forEach(x => x.classList.toggle('on', x === b));
+    }
+    else if (d.act === 'clearbq') { $('#bq').value = ''; S.bulk.q = ''; drawBulk(); }
+    else if (d.act === 'bulksave') await saveBulk();
+    else if (d.act === 'bulkclose') { if (bulkChanged().length && !confirm('저장하지 않은 수량이 있어요. 닫을까요?')) return; S.bulk = null; closeSheet(); }
+    else if (d.act === 'backmove') { const r = S.returnTo; S.returnTo = null; r ? r() : closeSheet(); }
+    else if (d.savemove) {
+      const qty = Number($('#mq').value); if (!(qty > 0)) return toast('수량을 적어 주세요');
+      await api('api_update_move', { move_id: +d.savemove, qty, moved_on: $('#md').value || null, site: $('#ms') ? $('#ms').value.trim() : '', memo: $('#mm').value.trim() });
+      const r = S.returnTo; S.returnTo = null;
+      await load(); toast('기록을 고쳤어요'); r ? r() : closeSheet();
+    }
     else if (d.sort) { S.sort = { key: d.sort, dir: S.sort.key === d.sort ? -S.sort.dir : 1 }; $('#stocklist').innerHTML = stockList(); }
     else if (d.view) { S.view = d.view; localStorage.setItem('jj_view', d.view); render(); }
     else if (d.act === 'exportstock') exportStock();
@@ -472,7 +720,7 @@ document.addEventListener('click', async e => {
     }
     else if (d.edit) openEdit(+d.edit);
     else if (d.move) openMove(+d.id, d.move);
-    else if (d.plus) { const q = $('#mq'); q.value = (Number(q.value) || 0) + Number(d.plus); }
+    else if (d.plus) { const q = $('#mq'); q.value = Math.max(0, (Number(q.value) || 0) + Number(d.plus)); }
     else if (d.act === 'close') closeSheet();
     else if (d.act === 'back') d.id ? openMaterial(+d.id) : closeSheet();
     else if (d.act === 'add') openEdit(null);
@@ -486,7 +734,7 @@ document.addEventListener('click', async e => {
       await api('api_change_pw', { new_pw: np }); S.pw = np; localStorage.setItem('jj_pw', np); $('#snewpw').value = ''; toast('비밀번호를 바꿨어요');
     }
     else if ('save' in d) {
-      const m = {}; for (const k of ['name', 'spec', 'unit', 'supplier', 'unit_price', 'location', 'memo']) m[k] = $('#e_' + k).value.trim();
+      const m = {}; for (const k of ['name', 'spec', 'unit', 'supplier', 'unit_price', 'location', 'memo', 'group_id']) m[k] = $('#e_' + k).value.trim();
       if (!m.name) return toast('자재명을 적어 주세요');
       if (d.save) m.id = +d.save;
       const id = await api('api_save_material', { m });
@@ -507,12 +755,13 @@ document.addEventListener('click', async e => {
     else if (d.delmove) {
       if (!confirm('이 기록을 지울까요? 재고 수량도 다시 계산돼요.')) return;
       await api('api_delete_move', { move_id: +d.delmove });
-      await load(); toast('기록을 지웠어요'); if ($('#sheet') && S.reopen) S.reopen();
+      const r = S.editing ? S.returnTo : ($('#sheet') ? S.reopen : null); S.returnTo = null;
+      await load(); toast('기록을 지웠어요'); r ? r() : closeSheet();
     }
   } catch (err) { toast(err.message); }
   finally { busy = false; }
 });
-document.addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('click', e => { if (e.target.id === 'sheet' && !S.bulk) closeSheet(); });
 
 // 다른 사람이 고친 내용 보이도록: 앱으로 돌아올 때마다 새로 불러오기
 let lastWide = isWide();
